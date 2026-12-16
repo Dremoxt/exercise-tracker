@@ -19,6 +19,12 @@ class _StatsScreenState extends State<StatsScreen> {
   Widget build(BuildContext context) {
     return Consumer<ExerciseProvider>(
       builder: (context, provider, child) {
+        if (provider.isLoading) {
+          return const Center(
+            child: CircularProgressIndicator(),
+          );
+        }
+
         final summaries = provider.monthlySummaries;
         final personalBest = provider.personalBest;
         final categoryStats = provider.getCategoryStatsForPeriod(_selectedPeriod);

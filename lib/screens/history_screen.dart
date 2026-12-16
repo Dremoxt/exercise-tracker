@@ -27,6 +27,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     return Consumer<ExerciseProvider>(
       builder: (context, provider, child) {
+        if (provider.isLoading) {
+          return const Center(
+            child: CircularProgressIndicator(),
+          );
+        }
+
         final summary = provider.getMonthlySummary(
           _selectedMonth.year,
           _selectedMonth.month,
