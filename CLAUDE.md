@@ -29,7 +29,8 @@ This document provides comprehensive guidance for AI assistants working with thi
 │   ├── services/                  # Business logic and data access
 │   │   ├── database_service.dart  # Hive local storage with encryption
 │   │   ├── auth_service.dart      # Firebase authentication
-│   │   ├── cloud_sync_service.dart# Real-time cloud synchronization
+│   │   ├── cloud_sync_service.dart# Real-time cloud synchronization (Firebase, web)
+│   │   ├── cloudkit_sync_service.dart # iCloud sync between iPhones (CloudKit)
 │   │   └── secure_logger.dart     # Debug logging utilities
 │   ├── screens/                   # UI screens
 │   │   ├── home_screen.dart       # Daily tracking interface
@@ -221,6 +222,9 @@ FIREBASE_MEASUREMENT_ID (optional)
 - Real-time Firestore listeners for bidirectional sync
 - Data scoped to `users/{userId}` in Firestore
 - Offline-first: local storage always works, syncs when online
+- On iPhone, Firebase is skipped and data syncs through iCloud instead
+  (`CloudKitSyncService` + `ios/Runner/CloudKitSyncPlugin.swift`); see
+  `docs/ICLOUD_SYNC.md`
 
 ## Build & Deployment
 
@@ -235,7 +239,7 @@ FIREBASE_MEASUREMENT_ID (optional)
 
 ## Testing
 
-**Current Status:** No test suite exists yet
+**Current Status:** `test/cloudkit_sync_service_test.dart` covers iCloud sync merging; nothing else is tested yet
 
 **Testing Areas to Implement:**
 1. Unit tests for `ExerciseProvider` state management

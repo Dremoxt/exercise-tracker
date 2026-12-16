@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import '../models/models.dart';
 import '../services/database_service.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/cloudkit_sync_service.dart';
 import '../services/auth_service.dart';
 import '../config/environment.dart';
 
@@ -12,7 +13,10 @@ class ExerciseProvider extends ChangeNotifier {
   // Cloud services - only initialized in production mode
   CloudSyncService? _cloudSync;
   AuthService? _auth;
-  
+
+  // iCloud sync - production iPhone builds only (replaces Firebase there)
+  CloudKitSyncService? _iCloud;
+
   bool _isLoading = true;
   bool _isSyncing = false;
   String? _error;
@@ -53,6 +57,11 @@ class ExerciseProvider extends ChangeNotifier {
 
   // Check if cloud features are available
   bool get isCloudAvailable => !EnvironmentConfig.skipFirebase;
+
+  // iCloud getters (null when iCloud sync isn't used on this platform)
+  bool get usesICloud => _iCloud != null;
+  ICloudStatus? get iCloudStatus => _iCloud?.status;
+  DateTime? get iCloudLastSync => _iCloud?.lastSyncTime;
 
   /// Get target sets for selected date
   int get targetSetsForSelectedDate {
@@ -108,6 +117,13 @@ class ExerciseProvider extends ChangeNotifier {
 
       await _db.initialize();
       await _loadData();
+
+      if (CloudKitSyncService.isSupported) {
+        _iCloud = CloudKitSyncService(_db)
+          ..onDataChanged = refresh
+          ..onStatusChanged = notifyListeners;
+        _iCloud!.start(); // runs in the background; the app works offline
+      }
 
       // Check if already signed in and start sync (production only)
       if (_auth?.isSignedIn ?? false) {
@@ -234,6 +250,7 @@ class ExerciseProvider extends ChangeNotifier {
       if (isSignedIn && _todayRecord != null) {
         _cloudSync?.syncDailyRecord(_todayRecord!);
       }
+      _iCloud?.repsChanged(_selectedDate, categoryId);
       
       notifyListeners();
     } catch (e) {
@@ -257,6 +274,7 @@ class ExerciseProvider extends ChangeNotifier {
       if (isSignedIn && _todayRecord != null) {
         _cloudSync?.syncDailyRecord(_todayRecord!);
       }
+      _iCloud?.repsChanged(_selectedDate, categoryId);
       
       notifyListeners();
     } catch (e) {
@@ -282,6 +300,7 @@ class ExerciseProvider extends ChangeNotifier {
       if (isSignedIn && _todayRecord != null) {
         _cloudSync?.syncDailyRecord(_todayRecord!);
       }
+      _iCloud?.repsChanged(_selectedDate, categoryId);
       
       notifyListeners();
     } catch (e) {
@@ -318,12 +337,14 @@ class ExerciseProvider extends ChangeNotifier {
         final newGoals = _weekdayGoals.copyWith(defaultSetsPerCategory: targetSets);
         await _db.updateWeekdayGoals(newGoals);
         _weekdayGoals = newGoals;
+        _iCloud?.weekdayGoalsChanged();
       }
       
       // Auto-sync to cloud if signed in
       if (isSignedIn) {
         _cloudSync?.syncSettings(_settings);
       }
+      _iCloud?.settingsChanged();
       
       notifyListeners();
     } catch (e) {
@@ -342,6 +363,7 @@ class ExerciseProvider extends ChangeNotifier {
       if (isSignedIn) {
         _cloudSync?.syncSettings(_settings);
       }
+      _iCloud?.settingsChanged();
       
       notifyListeners();
     } catch (e) {
@@ -360,6 +382,7 @@ class ExerciseProvider extends ChangeNotifier {
       if (isSignedIn) {
         _cloudSync?.syncSettings(_settings);
       }
+      _iCloud?.settingsChanged();
       
       notifyListeners();
     } catch (e) {
@@ -384,6 +407,7 @@ class ExerciseProvider extends ChangeNotifier {
       if (isSignedIn) {
         _cloudSync?.syncWeekdayGoals(_weekdayGoals);
       }
+      _iCloud?.weekdayGoalsChanged();
       
       notifyListeners();
     } catch (e) {
@@ -432,11 +456,12 @@ class ExerciseProvider extends ChangeNotifier {
       await _db.addCategory(newCategory);
       _categories = _db.getActiveCategories();
       _todayRecord = _db.getOrCreateRecord(_selectedDate);
-      
+
       // Auto-sync to cloud if signed in
       if (isSignedIn) {
         _cloudSync?.syncCategories(_categories);
       }
+      _iCloud?.categoriesChanged([id]);
       
       notifyListeners();
     } catch (e) {
@@ -449,11 +474,12 @@ class ExerciseProvider extends ChangeNotifier {
     try {
       await _db.updateCategory(category);
       _categories = _db.getActiveCategories();
-      
+
       // Auto-sync to cloud if signed in
       if (isSignedIn) {
         _cloudSync?.syncCategories(_categories);
       }
+      _iCloud?.categoriesChanged([category.id]);
       
       notifyListeners();
     } catch (e) {
@@ -466,11 +492,12 @@ class ExerciseProvider extends ChangeNotifier {
     try {
       await _db.deleteCategory(categoryId);
       _categories = _db.getActiveCategories();
-      
+
       // Auto-sync to cloud if signed in
       if (isSignedIn) {
         _cloudSync?.syncCategories(_categories);
       }
+      _iCloud?.categoriesChanged([categoryId]);
       
       notifyListeners();
     } catch (e) {
@@ -492,11 +519,12 @@ class ExerciseProvider extends ChangeNotifier {
       
       await _db.reorderCategories(categoryIds);
       _categories = _db.getActiveCategories();
-      
+
       // Auto-sync to cloud if signed in
       if (isSignedIn) {
         _cloudSync?.syncCategories(_categories);
       }
+      _iCloud?.categoriesChanged();
       
       notifyListeners();
     } catch (e) {

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../providers/exercise_provider.dart';
 import '../config/theme.dart';
 import '../models/models.dart';
+import '../services/cloudkit_sync_service.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -401,7 +402,10 @@ class SettingsScreen extends StatelessWidget {
 
   Widget _buildSyncCard(BuildContext context, ExerciseProvider provider) {
     final theme = Theme.of(context);
-    
+
+    // iPhones sync through iCloud automatically - no sign-in needed
+    if (provider.usesICloud) return _buildICloudCard(context, provider);
+
     // Show sign-in card if not signed in
     if (!provider.isSignedIn) {
       return Card(
@@ -608,6 +612,41 @@ class SettingsScreen extends StatelessWidget {
     if (confirm == true) {
       await provider.signOut();
     }
+  }
+
+  Widget _buildICloudCard(BuildContext context, ExerciseProvider provider) {
+    final lastSync = provider.iCloudLastSync;
+    final (icon, color, title, subtitle) = switch (provider.iCloudStatus) {
+      ICloudStatus.available => (
+          Icons.cloud_done,
+          AppTheme.accentColor,
+          'iCloud Sync is on',
+          lastSync != null
+              ? 'Last sync: ${_formatSyncTime(lastSync)}'
+              : 'Syncing with your other devices',
+        ),
+      ICloudStatus.noAccount => (
+          Icons.cloud_off_outlined,
+          Colors.grey,
+          'iCloud Sync is off',
+          'Sign in to iCloud in the iPhone Settings app to sync between your devices',
+        ),
+      ICloudStatus.unavailable => (
+          Icons.cloud_off_outlined,
+          Colors.grey,
+          'iCloud Sync is unavailable',
+          'iCloud can\'t be reached right now. Your reps are saved on this device.',
+        ),
+      _ => (Icons.cloud_outlined, Colors.grey, 'iCloud Sync', 'Checking iCloud...'),
+    };
+
+    return Card(
+      child: ListTile(
+        leading: Icon(icon, color: color),
+        title: Text(title),
+        subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
+      ),
+    );
   }
 
   String _formatSyncTime(DateTime time) {

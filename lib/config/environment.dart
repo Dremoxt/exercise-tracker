@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Application environment configuration
 enum Environment {
   production,
@@ -25,8 +27,12 @@ class EnvironmentConfig {
   static bool get isQA => current == Environment.qa;
   static bool get isProduction => current == Environment.production;
 
-  /// Whether to skip Firebase initialization (for UI-only testing)
-  static bool get skipFirebase => isQA;
+  /// Running as the native iPhone app (not the web app in Safari)
+  static bool get isIOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// Whether to skip Firebase initialization. QA is local-only (UI testing),
+  /// and iPhones sync through iCloud instead (see CloudKitSyncService).
+  static bool get skipFirebase => isQA || isIOS;
 
   /// App name with environment suffix
   static String get appName {

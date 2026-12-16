@@ -577,6 +577,14 @@ class DatabaseService {
     return summaries.first;
   }
 
+  /// Open the box holding iCloud sync bookkeeping (see CloudKitSyncService)
+  Future<Box> openSyncStateBox() {
+    return Hive.openBox(
+      EnvironmentConfig.isQA ? 'cloudkit_sync_qa' : 'cloudkit_sync',
+      encryptionCipher: _cipher,
+    );
+  }
+
   /// Get all daily records (for cloud sync)
   List<DailyRecord> getAllRecords() {
     return _recordsBoxInstance.values.toList();
