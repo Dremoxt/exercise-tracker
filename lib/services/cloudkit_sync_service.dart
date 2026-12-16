@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -40,6 +41,7 @@ class CloudKitSyncService with WidgetsBindingObserver {
   // Bookkeeping, keyed by:
   //   owner                   Apple ID + device the state belongs to
   //   adopted                 local history has been merged with iCloud
+  //   localSnapshot           this device's counts from before the first sync
   //   token                   CloudKit change token for the next fetch
   //   pending                 upload key -> change version
   //   own|<date>|<category>   this device's share of the count
@@ -168,9 +170,15 @@ class CloudKitSyncService with WidgetsBindingObserver {
   }
 
   Future<void> _sync() async {
+    final state = _state!;
+    if (state.get('adopted') != true && state.get('localSnapshot') == null) {
+      // The first fetch replaces counts for days iCloud already has, so
+      // remember this device's counts for the merge.
+      await state.put('localSnapshot', _localCounts());
+    }
     final fetched = await _fetch();
     // Merge local history only once iCloud's copy is fully known.
-    if (fetched && _state!.get('adopted') != true) await _adoptLocalData();
+    if (fetched && state.get('adopted') != true) await _adoptLocalData();
     await _uploadPending();
   }
 
@@ -247,23 +255,27 @@ class CloudKitSyncService with WidgetsBindingObserver {
     }
   }
 
-  /// First sync on this device: days iCloud already has keep the iCloud
-  /// count, days only this device knows about are uploaded as its own reps.
+  /// First sync on this device: for days both iCloud and this device have,
+  /// the higher count wins; days only this device knows about are uploaded
+  /// as its own reps.
   Future<void> _adoptLocalData() async {
     final state = _state!;
-    for (final record in _db.getAllRecords()) {
-      for (final progress in record.categoryProgress) {
-        final key = '${record.id}|${progress.categoryId}';
-        if (progress.strokesCompleted == 0 || state.get('own|$key') != null) {
-          continue;
-        }
-        if (_remoteCounts(key).isNotEmpty) {
-          await state.put('own|$key', 0);
-        } else {
-          await state.put('own|$key', progress.strokesCompleted);
-          await _markPending('rep|$key');
-        }
-      }
+    final snapshot =
+        Map<String, int>.from(state.get('localSnapshot') as Map? ?? {});
+    final current = _localCounts();
+
+    for (final key in {...snapshot.keys, ...current.keys}) {
+      if (state.get('own|$key') != null) continue;
+      // iCloud's copy has replaced the shown count for days it has, so use
+      // the count from before the first fetch for those.
+      final inCloud = _remoteCounts(key).isNotEmpty;
+      final mine = (inCloud ? snapshot[key] : current[key]) ?? 0;
+
+      // Contribute only what this device has beyond iCloud's count.
+      final share = max(0, mine - _remoteTotal(key));
+      await state.put('own|$key', share);
+      if (share > 0) await _markPending('rep|$key');
+      if (inCloud) await _writeTotal(key);
     }
 
     // Anything iCloud didn't already have is uploaded from this device.
@@ -276,6 +288,7 @@ class CloudKitSyncService with WidgetsBindingObserver {
       if (state.get('modified|$key') == null) await _touch(key);
     }
     await state.put('adopted', true);
+    await state.delete('localSnapshot');
   }
 
   // ============ Applying remote records ============
@@ -337,15 +350,22 @@ class CloudKitSyncService with WidgetsBindingObserver {
       await state.put('remote|$key', _remoteCounts(key)..[deviceId] = count);
     }
 
-    final date = DateTime.parse(dateKey);
+    await _writeTotal(key);
+    return true;
+  }
+
+  /// Shows the sum of all devices' shares for '<date>|<category>', capped
+  /// at the day's target.
+  Future<void> _writeTotal(String key) async {
+    final separator = key.indexOf('|');
+    final date = DateTime.parse(key.substring(0, separator));
     final target = _db.getOrCreateRecord(date).targetSetsPerCategory;
     final total = _own(key) + _remoteTotal(key);
     await _db.updateStrokes(
       date: date,
-      categoryId: categoryId,
+      categoryId: key.substring(separator + 1),
       strokes: total.clamp(0, target).toInt(),
     );
-    return true;
   }
 
   /// Accepts a remote category/settings/goals record if it is newer than
@@ -445,6 +465,14 @@ class CloudKitSyncService with WidgetsBindingObserver {
       Map<String, int>.from(_state!.get('pending') as Map? ?? {});
 
   int _own(String key) => _state!.get('own|$key') as int? ?? 0;
+
+  /// Non-zero rep counts in local storage, keyed '<date>|<category>'.
+  Map<String, int> _localCounts() => {
+        for (final record in _db.getAllRecords())
+          for (final progress in record.categoryProgress)
+            if (progress.strokesCompleted > 0)
+              '${record.id}|${progress.categoryId}': progress.strokesCompleted,
+      };
 
   Map<String, int> _remoteCounts(String key) =>
       Map<String, int>.from(_state!.get('remote|$key') as Map? ?? {});

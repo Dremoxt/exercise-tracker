@@ -242,22 +242,31 @@ void main() {
     expect(b.db.strokes(day, 'chest'), 4);
   });
 
-  test('history from before sync is merged on first sync', () async {
+  test('first sync keeps the higher count of the two phones', () async {
     final yesterday = day.subtract(const Duration(days: 1));
     final a = Phone('A', cloud), b = Phone('B', cloud);
     await a.db.updateStrokes(date: day, categoryId: 'chest', strokes: 3);
+    await a.db.updateStrokes(date: day, categoryId: 'hát', strokes: 1);
     await b.db.updateStrokes(date: day, categoryId: 'chest', strokes: 1);
+    await b.db.updateStrokes(date: day, categoryId: 'hát', strokes: 4);
     await b.db.updateStrokes(date: yesterday, categoryId: 'chest', strokes: 2);
 
     await a.start();
     await b.start();
     await a.syncNow();
 
-    // iCloud already had today from A; yesterday only B knew about.
+    // Both had today: higher count wins. Yesterday only B knew about.
     for (final phone in [a, b]) {
       expect(phone.db.strokes(day, 'chest'), 3, reason: phone.name);
+      expect(phone.db.strokes(day, 'hát'), 4, reason: phone.name);
       expect(phone.db.strokes(yesterday, 'chest'), 2, reason: phone.name);
     }
+
+    // Later changes add up normally on top of the merged counts.
+    await a.changeReps(day, 'hát', -1);
+    await b.syncNow();
+    expect(a.db.strokes(day, 'hát'), 3);
+    expect(b.db.strokes(day, 'hát'), 3);
   });
 
   test('a reinstalled phone gets all its reps back from iCloud', () async {

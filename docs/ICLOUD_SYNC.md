@@ -28,6 +28,15 @@ not started at all.
 - When another phone saves, iCloud sends a silent push and the app fetches
   the change. It also fetches whenever the app comes to the foreground.
 
+### First sync on a phone that already has data
+
+- **Reps:** for a day + category that both iCloud and the phone have, the
+  **higher count wins**. Days only the phone has are uploaded. Nothing is
+  added twice, so two phones with copies of the same workouts don't double up.
+- **Settings, weekday goals and categories:** whatever iCloud already has
+  (from the first phone that synced) wins. Categories only this phone has
+  are added.
+
 ## One-time Xcode setup
 
 You need a paid Apple Developer Program membership for CloudKit.
